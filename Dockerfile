@@ -7,7 +7,7 @@ EXPOSE 8081
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 ARG BUILD_CONFIGURATION=Release
 WORKDIR /src
-COPY ["TMSPDFEmitter/TMSPDFEmitter.csproj", "TMSPDFEmitter/"]
+COPY ["TMSPDFEmitter.csproj", "TMSPDFEmitter/"]
 RUN dotnet restore "TMSPDFEmitter/TMSPDFEmitter.csproj"
 COPY . .
 WORKDIR "/src/TMSPDFEmitter"

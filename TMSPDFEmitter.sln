@@ -1,6 +1,6 @@
 ﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TMSPDFEmitter", "TMSPDFEmitter\TMSPDFEmitter.csproj", "{A12AC5E4-CB12-40E0-8431-A6B7A58C071B}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TMSPDFEmitter", "TMSPDFEmitter.csproj", "{A12AC5E4-CB12-40E0-8431-A6B7A58C071B}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
