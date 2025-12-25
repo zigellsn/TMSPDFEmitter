@@ -117,7 +117,7 @@ public class PageSizeConverter : JsonConverter<PageSize>
 
     public override void Write(Utf8JsonWriter writer, PageSize value, JsonSerializerOptions options)
     {
-        throw new NotImplementedException();
+        writer.WriteStringValue(value.ToString());
     }
 }
 
@@ -125,6 +125,7 @@ public record ResultBuffer(
     string? Name,
     byte[]? Buffer,
     byte[]? WorldFile,
+    byte[]? KmlFile,
     string Message,
     float[]? Size,
     ContentMediaType MediaType,

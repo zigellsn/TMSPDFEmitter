@@ -14,23 +14,27 @@
  */
 
 using System.Text;
-using TMSPDFEmitter;
 using QuestPDF;
 using QuestPDF.Fluent;
 using QuestPDF.Helpers;
 using QuestPDF.Infrastructure;
+using TMSPDFEmitter;
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.WebHost.ConfigureKestrel(options => { options.Limits.MaxRequestBodySize = 524_288_000; });
 
 // Add services to the container.
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
 
+builder.Services.AddRequestDecompression();
+
 Settings.License = LicenseType.Community;
 
 var app = builder.Build();
 
-app.MapOpenApi("/openapi/test.yaml");
+app.MapOpenApi("/openapi/api.yaml");
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
@@ -39,9 +43,11 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+app.UseRequestDecompression();
 
-app.MapPost("/build", (Container dataContainer) =>
+app.MapPost("/api/build", (Container dataContainer, ILogger<Program> logger) =>
     {
+        logger.LogInformation("Starte PDF-Generierung für: {PageName}", dataContainer.Page.Name);
         var document = CreateDocument(dataContainer);
         var pdf = document.GeneratePdf();
         pdf = AddAttachments(pdf, dataContainer);
@@ -56,19 +62,24 @@ byte[] AddAttachments(byte[] bytes, Container container)
 {
     Dictionary<string, byte[]> worldFiles = container.Buffers
         .Where(buffer => buffer is { WorldFile: not null, Name: not null, MediaType: not ContentMediaType.SvgXml })
-        .ToDictionary(buffer => buffer.Name, buffer => buffer.WorldFile);
+        .ToDictionary(buffer => buffer.Name!, buffer => buffer.WorldFile!);
 
-    if (worldFiles.Count == 0) return bytes;
+    Dictionary<string, byte[]> kmlFiles = container.Buffers
+        .Where(buffer => buffer is { KmlFile: not null, Name: not null })
+        .ToDictionary(buffer => buffer.Name!, buffer => buffer.KmlFile!);
+
+    if (worldFiles.Count == 0 && kmlFiles.Count == 0) return bytes;
 
     var tempFilePath = Path.GetTempFileName();
     File.WriteAllBytes(tempFilePath, bytes);
     var doc = DocumentOperation.LoadFile(tempFilePath);
     foreach (var worldFile in worldFiles)
     {
-        File.WriteAllBytes($"{worldFile.Key}_w.txt", worldFile.Value);
+        var filePath = Path.Combine(Path.GetTempPath(), $"{worldFile.Key}_w.txt");
+        File.WriteAllBytes(filePath, worldFile.Value);
         doc.AddAttachment(new DocumentOperation.DocumentAttachment
         {
-            FilePath = $"{worldFile.Key}_w.txt",
+            FilePath = filePath,
             Description = $"World file for {worldFile.Key}",
             MimeType = "text/plain",
             Relationship = DocumentOperation.DocumentAttachmentRelationship.Data,
@@ -77,15 +88,38 @@ byte[] AddAttachments(byte[] bytes, Container container)
             Replace = true
         });
     }
-    
+
+    foreach (var kmlFile in kmlFiles)
+    {
+        var filePath = Path.Combine(Path.GetTempPath(), $"{kmlFile.Key}.kml");
+        File.WriteAllBytes(filePath, kmlFile.Value);
+        doc.AddAttachment(new DocumentOperation.DocumentAttachment
+        {
+            FilePath = filePath,
+            Description = $"KML file for {kmlFile.Key}",
+            MimeType = "application/vnd.google-earth.kml+xml",
+            Relationship = DocumentOperation.DocumentAttachmentRelationship.Data,
+            CreationDate = DateTime.UtcNow,
+            ModificationDate = DateTime.UtcNow,
+            Replace = true
+        });
+    }
+
     tempFilePath = Path.GetTempFileName();
     doc.Save(tempFilePath);
 
     foreach (var worldFile in worldFiles)
     {
-        File.Delete($"{worldFile.Key}_w.txt");
+        var filePath = Path.Combine(Path.GetTempPath(), $"{worldFile.Key}_w.txt");
+        File.Delete(filePath);
     }
-    
+
+    foreach (var kmlFile in kmlFiles)
+    {
+        var filePath = Path.Combine(Path.GetTempPath(), $"{kmlFile.Key}.kml");
+        File.Delete(filePath);
+    }
+
     var result = File.ReadAllBytes(tempFilePath);
     File.Delete(tempFilePath);
     return result;
@@ -97,7 +131,8 @@ IDocument CreateDocument(Container dataContainer)
     {
         container.Page(page =>
         {
-            var pageSize = (dataContainer.Page.PageSize == Page.CustomPageSize && dataContainer.Page.PhysicalSize != null
+            var pageSize = (dataContainer.Page.PageSize == Page.CustomPageSize &&
+                            dataContainer.Page.PhysicalSize != null
                 ? new PageSize(dataContainer.Page.PhysicalSize[0], dataContainer.Page.PhysicalSize[1])
                 : dataContainer.Page.PageSize) ?? PageSizes.A4;
 
@@ -109,7 +144,7 @@ IDocument CreateDocument(Container dataContainer)
             {
                 page.Margin(36, Unit.Millimetre);
             }
-            
+
             switch (dataContainer.Page.Margins?.Length)
             {
                 case 1:
@@ -199,7 +234,6 @@ IDocument CreateDocument(Container dataContainer)
                                         .MaxHeight(height)
                                         .ScaleToFit()
                                         .Svg(svg);
-
                                     break;
                                 case ContentMediaType.Pdf:
                                 // using var pdfStream = new MemoryStream(imgBuffer.Buffer ?? Array.Empty<byte>());
